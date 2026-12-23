@@ -4,6 +4,7 @@ set(TEST_SRC_LIST
     tgbot/RichTextTest.cpp
     tgbot/InlineQueryResultTest.cpp
     tgbot/InputMediaTest.cpp
+    tgbot/net/TgLongPoll.cpp
     tgbot/net/Url.cpp
     tgbot/tools/StringTools.cpp
 )

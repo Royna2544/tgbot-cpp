@@ -30,6 +30,11 @@ class TGBOT_API TgLongPoll {
      * @brief Starts long poll. After new update will come, this method will
      * parse it and send to EventHandler which invokes your listeners. Designed
      * to be executed in a loop.
+     *
+     * An exception thrown by a listener is logged and does not stop the other
+     * updates. Exceptions that leave this method come from the request to
+     * Telegram (NetworkException, TgException); it is safe to call start()
+     * again afterwards, no update is delivered twice.
      */
     void start();
 
