@@ -16,10 +16,11 @@ namespace TgBot {
  *
  * It is the default HttpClient used by Bot and supports HTTPS out of the box
  * using the system's trusted CA store (or a custom certificate set through
- * HttpClient::setServerCert). The underlying connection is kept alive and
- * reused across requests; access is serialized so a single instance can be
- * shared between threads. The vendored cpp-httplib is fully hidden behind this
- * class (pimpl), so it never appears in the public headers.
+ * HttpClient::setServerCert). Connections are kept alive and reused across
+ * requests. A single instance can be shared between threads: concurrent
+ * requests each use their own connection, so a slow one does not hold up the
+ * others. The vendored cpp-httplib is fully hidden behind this class (pimpl),
+ * so it never appears in the public headers.
  *
  * @ingroup net
  */
