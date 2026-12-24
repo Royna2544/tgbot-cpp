@@ -60,6 +60,18 @@ std::shared_ptr<InlineQueryResult> parse(const nlohmann::json &data) {
     return result;
 }
 
+namespace {
+
+// Cached results share their "type" value with the uncached ones, so the type
+// alone does not tell which class the object is.
+template <typename T, typename CachedT>
+nlohmann::json putMaybeCached(
+    const std::shared_ptr<InlineQueryResult> &object) {
+    return object->isCached ? put<CachedT>(object) : put<T>(object);
+}
+
+}  // namespace
+
 template <>
 nlohmann::json put(const std::shared_ptr<InlineQueryResult> &object) {
     JsonWrapper json;
@@ -68,19 +80,29 @@ nlohmann::json put(const std::shared_ptr<InlineQueryResult> &object) {
         if (object->type == "article") {
             json += put<InlineQueryResultArticle>(object);
         } else if (object->type == "photo") {
-            json += put<InlineQueryResultPhoto>(object);
+            json += putMaybeCached<InlineQueryResultPhoto,
+                                   InlineQueryResultCachedPhoto>(object);
         } else if (object->type == "gif") {
-            json += put<InlineQueryResultGif>(object);
+            json += putMaybeCached<InlineQueryResultGif,
+                                   InlineQueryResultCachedGif>(object);
         } else if (object->type == "mpeg4_gif") {
-            json += put<InlineQueryResultMpeg4Gif>(object);
+            json += putMaybeCached<InlineQueryResultMpeg4Gif,
+                                   InlineQueryResultCachedMpeg4Gif>(object);
         } else if (object->type == "video") {
-            json += put<InlineQueryResultVideo>(object);
+            json += putMaybeCached<InlineQueryResultVideo,
+                                   InlineQueryResultCachedVideo>(object);
         } else if (object->type == "audio") {
-            json += put<InlineQueryResultAudio>(object);
+            json += putMaybeCached<InlineQueryResultAudio,
+                                   InlineQueryResultCachedAudio>(object);
         } else if (object->type == "voice") {
-            json += put<InlineQueryResultVoice>(object);
+            json += putMaybeCached<InlineQueryResultVoice,
+                                   InlineQueryResultCachedVoice>(object);
         } else if (object->type == "document") {
-            json += put<InlineQueryResultDocument>(object);
+            json += putMaybeCached<InlineQueryResultDocument,
+                                   InlineQueryResultCachedDocument>(object);
+        } else if (object->type == "sticker") {
+            // Stickers only exist as cached results.
+            json += put<InlineQueryResultCachedSticker>(object);
         } else if (object->type == "location") {
             json += put<InlineQueryResultLocation>(object);
         } else if (object->type == "venue") {

@@ -1,12 +1,16 @@
 #include "tgbot/net/TgLongPoll.h"
 
 #include <chrono>
+#include <exception>
 #include <memory>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "tgbot/Api.h"
 #include "tgbot/Bot.h"
 #include "tgbot/EventHandler.h"
+#include "tgbot/Logger.h"
 #include "tgbot/types/Update.h"
 
 namespace TgBot {
@@ -26,12 +30,23 @@ TgLongPoll::TgLongPoll(Bot* bot, timeout_t timeout, limit_t limit,
 }
 
 void TgLongPoll::start() {
+    // Take the batch out first, so that it is handled exactly once even if
+    // the request below fails and start() is called again.
+    const auto updates = std::exchange(_updates, {});
+
     // handle updates
-    for (Update::Ptr& item : _updates) {
+    for (const Update::Ptr& item : updates) {
         if (item->updateId >= _lastUpdateId) {
             _lastUpdateId = item->updateId + 1;
         }
-        _bot->_eventHandler->handleUpdate(item);
+        // One failing listener must not cost the rest of the batch.
+        try {
+            _bot->_eventHandler->handleUpdate(item);
+        } catch (const std::exception& e) {
+            detail::log(LogLevel::Error, "Listener failed on update " +
+                                             std::to_string(item->updateId) +
+                                             ": " + e.what());
+        }
     }
 
     // confirm handled updates

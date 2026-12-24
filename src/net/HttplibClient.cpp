@@ -1,18 +1,78 @@
 #include "httplib_wrapper.h"
 
+#include <cstddef>
+#include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "tgbot/TgException.h"
 #include "tgbot/net/HttplibClient.h"
 
 namespace TgBot {
 
+// Pool of keep-alive connections. A httplib::Client keeps a single connection
+// and is not safe for concurrent use, so every request borrows one exclusively
+// and hands it back afterwards. A slow request (a long poll, a file upload)
+// therefore never holds up the others.
 struct HttplibClient::Impl {
+    // Connections kept open while idle. More may be open at once under load;
+    // the surplus is closed as soon as it is handed back.
+    static constexpr std::size_t kMaxIdle = 4;
+
+    struct Connection {
+        std::string base;
+        std::unique_ptr<httplib::Client> client;
+    };
+
+    class Lease {
+       public:
+        Lease(Impl& pool, Connection connection)
+            : _pool(pool), _connection(std::move(connection)) {}
+        ~Lease() { _pool.release(std::move(_connection)); }
+        Lease(const Lease&) = delete;
+        Lease& operator=(const Lease&) = delete;
+
+        httplib::Client& client() { return *_connection.client; }
+
+       private:
+        Impl& _pool;
+        Connection _connection;
+    };
+
+    Connection acquire(const std::string& base) {
+        {
+            const std::lock_guard<std::mutex> lock(mutex);
+            // Most recently used first: it is the least likely to have been
+            // closed by the server in the meantime.
+            for (auto it = idle.rbegin(); it != idle.rend(); ++it) {
+                if (it->base == base) {
+                    Connection connection = std::move(*it);
+                    idle.erase(std::next(it).base());
+                    return connection;
+                }
+            }
+        }
+        Connection connection{base, std::make_unique<httplib::Client>(base)};
+        connection.client->set_follow_location(true);
+        connection.client->set_keep_alive(true);
+        return connection;
+    }
+
+    void release(Connection connection) {
+        const std::lock_guard<std::mutex> lock(mutex);
+        if (idle.size() < kMaxIdle) {
+            idle.push_back(std::move(connection));
+        }
+    }
+
+    Impl() { idle.reserve(kMaxIdle); }
+
+   private:
     std::mutex mutex;
-    std::unique_ptr<httplib::Client> client;
-    std::string clientBase;
+    std::vector<Connection> idle;
 };
 
 HttplibClient::HttplibClient(std::chrono::seconds timeout)
@@ -41,16 +101,8 @@ std::string HttplibClient::makeRequest(const Url& url,
                                        const HttpReqArg::Vec& args) const {
     const std::string base = url.protocol + "://" + url.host;
 
-    // httplib::Client keeps a single connection and is not safe for concurrent
-    // use, so serialize requests and reuse the client across calls.
-    std::lock_guard<std::mutex> lock(_impl->mutex);
-    if (!_impl->client || _impl->clientBase != base) {
-        _impl->client = std::make_unique<httplib::Client>(base);
-        _impl->clientBase = base;
-        _impl->client->set_follow_location(true);
-        _impl->client->set_keep_alive(true);
-    }
-    httplib::Client& client = *_impl->client;
+    Impl::Lease lease(*_impl, _impl->acquire(base));
+    httplib::Client& client = lease.client();
 
     // The timeout may change between calls (e.g. long polling), so apply it
     // every time.
